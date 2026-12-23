@@ -144,6 +144,29 @@
       opacity: 0.9;
     }
 
+    .tg-msg {
+      margin-top: 14px;
+      background: #fff7ed;
+      color: #7c2d12;
+      border: 1px solid #fdba74;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.9rem;
+      text-align: center;
+    }
+
+    .tg-msg a, .tg-msg button {
+      display: inline-block;
+      margin: 8px 6px 0;
+      color: #064e3b;
+      font-weight: 700;
+      font-size: 0.9rem;
+      background: none;
+      border: none;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
     /* Content Cards */
     .card {
       background: var(--white);
@@ -338,48 +361,107 @@
         }
       }
 
-      function handleTelegramClick(e) {
-        // 1. बॉट/स्क्रिप्ट क्लिक ब्लॉक करें (सिर्फ असली यूजर क्लिक ही मान्य)
-        if (!e.isTrusted) {
-          e.preventDefault();
-          return;
-        }
+      const APP_URL = "tg://join?invite=" + TELEGRAM_URL.split("+")[1];
+      const isAndroid = /Android/i.test(navigator.userAgent);
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      const STORE_URL = isIOS
+        ? "https://apps.apple.com/app/telegram-messenger/id686449807"
+        : "https://play.google.com/store/apps/details?id=org.telegram.messenger";
+      const buttons = ["telegramBtn", "telegramBtnBottom"]
+        .map(id => document.getElementById(id))
+        .filter(Boolean);
 
-        // 2. डबल-क्लिक / बार-बार क्लिक से फेक रिक्वेस्ट रोकें
-        if (isRedirected) {
-          e.preventDefault();
-          return;
-        }
-
-        e.preventDefault();
-        isRedirected = true;
-
-        const btn1 = document.getElementById("telegramBtn");
-        const btn2 = document.getElementById("telegramBtnBottom");
-        [btn1, btn2].forEach(btn => {
-          if (btn) btn.classList.add("disabled");
+      function setButtons(off) {
+        buttons.forEach(btn => {
+          btn.classList.toggle("disabled", off);
+          btn.setAttribute("aria-disabled", off ? "true" : "false");
         });
+      }
 
-        // 3. Meta Pixel Lead Event फायर करें (1 Click = 1 Lead)
+      function hideMessages() {
+        document.querySelectorAll(".tg-msg").forEach(el => el.remove());
+      }
+
+      // Telegram नहीं मिला: बटन बंद, इंस्टॉल का विकल्प दिखाएँ
+      function showNotInstalled(clicked) {
+        hideMessages();
+        const box = document.createElement("div");
+        box.className = "tg-msg";
+        box.setAttribute("role", "alert");
+        box.innerHTML =
+          "Telegram app नहीं खुला। पहले Telegram इंस्टॉल करें।<br>" +
+          "Telegram did not open. Please install it first.<br>" +
+          '<a href="' + STORE_URL + '">Install Telegram</a>' +
+          '<button type="button">I have Telegram / दोबारा कोशिश करें</button>';
+        box.querySelector("button").addEventListener("click", () => {
+          hideMessages();
+          setButtons(false);
+          isRedirected = false;
+        });
+        clicked.insertAdjacentElement("afterend", box);
+      }
+
+      function tryOpenApp(clicked) {
+        let timer;
+
+        function stop() {
+          clearTimeout(timer);
+          document.removeEventListener("visibilitychange", onHide);
+          window.removeEventListener("pagehide", onOpened);
+        }
+
+        // पेज बैकग्राउंड में गया = Telegram खुल गया
+        function onOpened() {
+          stop();
+          hideMessages();
+          fireLeadEvent();
+          setTimeout(() => {
+            setButtons(false);
+            isRedirected = false;
+          }, 4000);
+        }
+
+        function onHide() {
+          if (document.hidden) onOpened();
+        }
+
+        document.addEventListener("visibilitychange", onHide);
+        window.addEventListener("pagehide", onOpened);
+
+        timer = setTimeout(() => {
+          showNotInstalled(clicked);
+          // iPhone पर "Open in Telegram?" देर से दबाने वालों के लिए थोड़ा और इंतज़ार
+          timer = setTimeout(stop, 12000);
+        }, 2500);
+
+        window.location.href = APP_URL;
+      }
+
+      function handleTelegramClick(e) {
+        e.preventDefault();
+
+        // बॉट क्लिक और डबल-क्लिक रोकें
+        if (!e.isTrusted || isRedirected) return;
+
+        isRedirected = true;
+        setButtons(true);
+
+        if (isAndroid || isIOS) {
+          // मोबाइल: Lead तभी, जब Telegram सच में खुले
+          tryOpenApp(e.currentTarget);
+          return;
+        }
+
+        // कंप्यूटर: पहले जैसा
         fireLeadEvent();
-
-        // 4. Telegram लिंक केवल एक बार खोलें
         window.open(TELEGRAM_URL, "_blank", "noopener,noreferrer");
-
-        // 5. 4 सेकंड बाद बटन दोबारा एक्टिव करें (अगर यूजर वापस पेज पर आए)
         setTimeout(() => {
           isRedirected = false;
-          [btn1, btn2].forEach(btn => {
-            if (btn) btn.classList.remove("disabled");
-          });
+          setButtons(false);
         }, 4000);
       }
 
-      const btn1 = document.getElementById("telegramBtn");
-      const btn2 = document.getElementById("telegramBtnBottom");
-
-      if (btn1) btn1.addEventListener("click", handleTelegramClick);
-      if (btn2) btn2.addEventListener("click", handleTelegramClick);
+      buttons.forEach(btn => btn.addEventListener("click", handleTelegramClick));
     })();
   </script>
 </body>
